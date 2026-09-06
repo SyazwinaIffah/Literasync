@@ -1,276 +1,301 @@
 <?php
 session_start();
-// Cek apakah sudah login. Kalau belum, tendang ke login.php
-if (!isset($_SESSION['user_aktif'])) {
+include 'koneksi.php';
+
+// Proteksi Halaman: Memastikan user sudah login
+if (!isset($_SESSION['status']) || $_SESSION['status'] != "login") {
     header("Location: login.php");
     exit();
 }
+
+// Ambil username dari session dengan aman
+$user_nama = $_SESSION['username'];
+$user_nama_safe = mysqli_real_escape_string($conn, $user_nama);
+
+// 1. Ambil Data User Aktif
+$q_user = mysqli_query($conn, "SELECT id, total_poin, foto FROM users WHERE username='$user_nama_safe'");
+$d_user = mysqli_fetch_assoc($q_user);
+
+$user_id = ($d_user) ? $d_user['id'] : 0;
+$poin = ($d_user) ? (int)($d_user['total_poin'] ?? 0) : 0;
+$foto_profil = ($d_user) ? $d_user['foto'] : '';
+
+// 2. Query Riwayat & Leaderboard
+$q_history = mysqli_query($conn, "SELECT * FROM books WHERE user_id='$user_id' ORDER BY id DESC LIMIT 5");
+$q_leaderboard = mysqli_query($conn, "SELECT username, total_poin FROM users ORDER BY total_poin DESC LIMIT 5");
+
+// 3. Logika Ranking LiteraSync
+function getLiteraRank($p) {
+    if ($p <= 50)   return ["Pembaca", "pembaca.png", 50];
+    if ($p <= 150)  return ["Penyimak", "penyimak.png", 150];
+    if ($p <= 300)  return ["Penelaah", "penelaah.png", 300];
+    if ($p <= 500)  return ["Kurator", "kurator.png", 500];
+    if ($p <= 750)  return ["Cendekia", "cendekia.png", 750];
+    if ($p <= 1000) return ["Pujangga", "pujangga.png", 1000];
+    if ($p <= 1500) return ["Empu", "empu.png", 1500];
+    return ["Begawan", "begawan.png", 2000]; 
+}
+
+list($rank_nama, $rank_img, $max_poin) = getLiteraRank($poin);
+
+$sisa_poin = max(0, $max_poin - $poin);
+$estimasi_buku = ceil($sisa_poin / 15);
+
+function getNextRankName($current) {
+    $list = ["Pembaca", "Penyimak", "Penelaah", "Kurator", "Cendekia", "Pujangga", "Empu", "Begawan"];
+    $idx = array_search($current, $list);
+    return ($idx !== false && isset($list[$idx + 1])) ? $list[$idx + 1] : "Maksimal";
+}
+$rank_berikutnya = getNextRankName($rank_nama);
 ?>
 
 <!DOCTYPE html>
 <html lang="id">
 <head>
-  <meta charset="UTF-8">
-  <title>Literasync - Dashboard</title>
-  <style>
-    body {
-      margin: 0;
-      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-      background: #f0f2f5;
-    }
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Literasync - Dashboard</title>
+    <link href='https://unpkg.com/boxicons@2.1.4/css/boxicons.min.css' rel='stylesheet'>
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Poppins', sans-serif; background: #fdfaf3; margin: 0; padding: 0; color: #333; overflow-x: hidden; }
+        
+        /* Header */
+        .main-header {
+    display: flex; 
+    justify-content: space-between; 
+    align-items: center;
+    padding: 15px 40px; /* Kita tambah sedikit padding atas-bawah */
+    background: transparent; 
+    box-shadow: 0 2px 10px rgba(0,0,0,0.05);
+    position: sticky; 
+    top: 0; 
+    z-index: 1000; 
+    height: 90px; /* Kita naikkan tingginya agar logo tidak terpotong */
+    box-sizing: border-box;
+}
+       /* Cari bagian ini dan ganti nilainya */
+/* 1. Atur wadahnya agar tidak membatasi gambar */
+.logo-container {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    padding-left: 10px;
+    /* Pastikan tidak ada background-color putih di sini */
+    background: transparent !important; 
+}
 
-    /* NAVBAR */
-    .navbar {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding: 10px 50px;
-      background: #ffffff;
-      border-bottom: 1px solid #ddd;
-      position: sticky;
-      top: 0;
-      z-index: 100;
-    }
+/* 2. Atur ukuran gambarnya secara langsung (Tanpa Scale!) */
+.logo-container img {
+    /* Kita gunakan height yang besar agar terlihat jelas */
+    height: 70px; 
+    width: auto;
+    
+    /* Hapus scale agar tidak membuat 'ghost box' putih */
+    transform: none !important; 
+    
+    /* Memastikan gambar tetap tajam */
+    image-rendering: -webkit-optimize-contrast;
+    
+    /* Jaga-jaga agar tidak ada background bawaan browser */
+    background: transparent !important;
+    border: none !important;
+}
 
-    .logo {
-      font-weight: bold;
-      font-size: 24px;
-      color: #2e7d32;
-    }
+/* 3. Sesuaikan Header agar menampung logo yang sudah besar */
+.main-header {
+    height: 100px; /* Kita tinggikan sedikit headernya */
+    display: flex;
+    align-items: center;
+    padding: 0 40px;
+    background: white;
+}
+        .search-input { width: 100%; height: 40px; padding: 0 20px; border-radius: 50px; border: 2px solid #F8B406; outline: none; font-family: 'Poppins'; }
+        
+        /* Layout Grid */
+        .container { display: grid; grid-template-columns: 300px 1fr 340px; min-height: calc(100vh - 75px); }
 
-    /* LAYOUT UTAMA */
-    .container {
-      display: grid;
-      grid-template-columns: 280px 1fr 300px;
-      gap: 20px;
-      padding: 20px 50px;
-    }
+        /* Sidebar Kiri */
+        .sidebar-left { background: white; border-right: 1px solid #eee; padding-bottom: 30px; text-align: center; }
+        .profile-header-yellow { background: #F8B406; height: 80px; border-radius: 0 0 40px 40px; margin-bottom: 50px; position: relative; }
+        .profile-avatar {
+            position: absolute; bottom: -40px; left: 50%; transform: translateX(-50%);
+            width: 85px; height: 85px; border-radius: 50%; border: 4px solid white;
+            background: #5d8a66; color: white; display: flex; align-items: center; justify-content: center; font-size: 28px; overflow: hidden;
+        }
+        .profile-avatar img { width: 100%; height: 100%; object-fit: cover; }
 
-    .card {
-      background: white;
-      padding: 20px;
-      border-radius: 12px;
-      box-shadow: 0 4px 6px rgba(0,0,0,0.05);
-      margin-bottom: 20px;
-    }
+        .rank-card-new { background: #2c3e50; margin: 20px; padding: 20px; border-radius: 20px; color: white; text-align: left; }
+        .progress-container { background: rgba(255,255,255,0.1); height: 10px; border-radius: 10px; margin: 12px 0; overflow: hidden; }
+        .progress-fill { height: 100%; background: #F8B406; border-radius: 10px; transition: 0.8s ease; }
 
-    /* PROFILE SIDEBAR */
-    .profile {
-      text-align: center;
-    }
+        /* Main Content & Buttons */
+        .menu-utama { display: flex; gap: 20px; margin-bottom: 35px; }
+        .btn-menu { 
+            flex: 1; padding: 30px 15px; border-radius: 25px; text-decoration: none; 
+            color: white; text-align: center; font-weight: 700; font-size: 18px;
+            display: flex; flex-direction: column; align-items: center; gap: 10px;
+            transition: 0.3s; box-shadow: 0 8px 15px rgba(0,0,0,0.1);
+        }
+        .btn-menu:hover { transform: translateY(-5px); box-shadow: 0 12px 20px rgba(0,0,0,0.15); }
+        .btn-upload { background: linear-gradient(135deg, #f14e0d, #ff7043); }
+        .btn-rekomendasi { background: linear-gradient(135deg, #ff7043, #ffa270); }
 
-    .profile img {
-      width: 100px;
-      height: 100px;
-      border-radius: 50%;
-      border: 3px solid #2e7d32;
-      margin-bottom: 10px;
-    }
+        /* Sidebar Kanan */
+        .sidebar-right { background: #ffffff; border-left: 1px solid #eee; padding: 25px; }
+        .rank-item-new { display: flex; align-items: center; padding: 15px; background: #fdfaf3; border-radius: 18px; margin-bottom: 15px; border: 1px solid #f1e9d5; }
+        .rank-badge-pill { display: inline-flex; align-items: center; gap: 6px; background: #eee; padding: 2px 10px; border-radius: 20px; font-size: 10px; color: #666; font-weight: 600; }
 
-    .profile h3 {
-      margin: 10px 0 5px 0;
-      color: #333;
-    }
-
-    /* FEED/KONTEN */
-    .post h2 {
-      margin-top: 0;
-      color: #2e7d32;
-    }
-
-    .post-img {
-      width: 100%;
-      height: 200px;
-      background: #ddd;
-      border-radius: 8px;
-      object-fit: cover;
-      margin: 10px 0;
-    }
-
-    .btn {
-      background: #2e7d32;
-      color: white;
-      padding: 10px 20px;
-      border-radius: 20px;
-      border: none;
-      cursor: pointer;
-      font-weight: bold;
-      transition: 0.3s;
-      text-decoration: none;
-      display: inline-block;
-    }
-
-    .btn:hover {
-      background: #1b5e20;
-    }
-
-    .logout-link {
-      color: #d32f2f;
-      text-decoration: none;
-      font-size: 14px;
-      margin-top: 15px;
-      display: block;
-    }
-  </style>
+        /* Modal */
+        .modal-rank { display: none; position: fixed; z-index: 10001; left: 0; top: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); }
+        .modal-content { background: white; margin: 10% auto; padding: 25px; border-radius: 20px; width: 85%; max-width: 400px; text-align: center; }
+        .rank-table { width: 100%; margin-top: 15px; border-collapse: collapse; font-size: 13px; }
+        .rank-table td { padding: 8px; border-bottom: 1px solid #eee; text-align: left; }
+    </style>
 </head>
-
 <body>
 
-<div class="navbar">
-  <div class="logo">Literasync</div>
-  <div>
-    <a href="#" class="btn">Tulis Karya</a>
-  </div>
+<header class="main-header">
+    <div class="logo-container">
+        <a href="dashboard.php"><img src="logo.png" alt="logo"></a>
+    </div>
+    <div class="search-wrapper" style="flex: 1; max-width: 400px; margin: 0 20px;">
+        <form action="cari.php" method="GET">
+            <input type="text" name="keyword" placeholder="Cari petualanganmu..." class="search-input">
+        </form>
+    </div>
+    <nav class="header-nav" style="display: flex; gap: 20px; align-items: center;">
+        <a class="info-rank-link" style="text-decoration: none; color: #5d8a66; font-size: 14px; font-weight: 600; cursor: pointer;" onclick="openRankModal()"><i class='bx bx-info-circle'></i> Info Rank</a>
+        <a href="profile.php" style="background: #F8B406; color: white; padding: 8px 18px; border-radius: 50px; text-decoration: none; font-size: 14px; display: flex; align-items: center; gap: 5px;"><i class='bx bx-user-circle'></i> Profile</a>
+    </nav>
+</header>
+
+<!-- Modal Info Rank -->
+<div id="rankModal" class="modal-rank" onclick="closeRankModal()">
+    <div class="modal-content" onclick="event.stopPropagation()">
+        <h3 style="color: #2c3e50; margin-bottom: 5px;">Info Rank Literasync</h3>
+        <table class="rank-table">
+            <?php 
+            $ranks = [
+                ["Pembaca", "pembaca.png", "0-50 XP"], ["Penyimak", "penyimak.png", "51-150 XP"],
+                ["Penelaah", "penyimak.png", "151-300 XP"], ["Kurator", "kurator.png", "301-500 XP"],
+                ["Cendekia", "cendekia.png", "501-750 XP"], ["Pujangga", "pujangga.png", "751-1000 XP"],
+                ["Empu", "empu.png", "1001-1500 XP"], ["Begawan", "begawan.png", "> 1500 XP"]
+            ];
+            foreach($ranks as $r):
+            ?>
+            <tr>
+                <td style="width: 30px;"><img src="<?php echo $r[1]; ?>" style="width: 25px;"></td>
+                <td><b><?php echo $r[0]; ?></b></td>
+                <td style="text-align: right; color: #7f8c8d;"><?php echo $r[2]; ?></td>
+            </tr>
+            <?php endforeach; ?>
+        </table>
+        <button onclick="closeRankModal()" style="margin-top: 20px; background: #FF5722; color: white; border: none; padding: 10px 30px; border-radius: 50px; cursor: pointer; font-weight: 600;">Tutup</button>
+    </div>
 </div>
 
 <div class="container">
-
-  <div class="sidebar-left">
-    <div class="card profile">
-      <img src="https://api.dicebear.com/7.x/avataaars/svg?seed=<?php echo $_SESSION['user_aktif']; ?>" />
-      <h3><?php echo $_SESSION['user_aktif']; ?></h3>
-      <p style="color: #666;">Status: Penulis Aktif</p>
-      <hr>
-      <a href="logout.php" class="logout-link">Keluar dari Akun</a>
-    </div>
-
-    <div class="card">
-  <h4>Progres Semester Ini 🎯</h4>
-  <div class="card" style="text-align: center; border-left: 5px solid #2e7d32;">
-    <?php
-    // Ambil poin dari database
-    $q_user = mysqli_query($conn, "SELECT total_poin FROM users WHERE username='".$_SESSION['user_aktif']."'");
-    $d_user = mysqli_fetch_assoc($q_user);
-    $poin = $d_user['total_poin'];
-
-    // Logika Nama Rank Puitis
-    if($poin <= 50) { 
-        $rank = "Tunas Aksara 🌱"; 
-        $next = 51 - $poin; 
-        $color = "#8bc34a";
-    } elseif($poin <= 150) { 
-        $rank = "Pena Pemula ✍️"; 
-        $next = 151 - $poin; 
-        $color = "#4caf50";
-    } elseif($poin <= 300) { 
-        $rank = "Penjelajah Cerita 🧭"; 
-        $next = 301 - $poin; 
-        $color = "#2e7d32";
-    } else { 
-        $rank = "Pujangga Muda 🏛️"; 
-        $next = 0; 
-        $color = "#1b5e20";
-    }
-    ?>
-
-    <h5 style="margin: 0; color: #666;">Gelar Kamu:</h5>
-    <h3 style="margin: 5px 0; color: <?php echo $color; ?>;"><?php echo $rank; ?></h3>
-    
-    <div style="background: #e8f5e9; padding: 10px; border-radius: 8px; margin: 10px 0;">
-        <span style="font-size: 20px; font-weight: bold; color: #2e7d32;"><?php echo $poin; ?></span>
-        <span style="font-size: 12px; color: #666;"> Poin Literasi</span>
-    </div>
-
-    <?php if($next > 0): ?>
-        <p style="font-size: 11px; color: #888;">Butuh <b><?php echo $next; ?> poin</b> lagi untuk naik level!</p>
-    <?php else: ?>
-        <p style="font-size: 11px; color: #2e7d32;">🔥 Kamu telah mencapai level tertinggi saat ini!</p>
-    <?php endif; ?>
-</div>
-  <?php
-    include 'koneksi.php'; // Pastikan koneksi terpanggil
-    
-    // Ambil data user yang lagi login
-    $user_nama = $_SESSION['user_aktif'];
-    $get_user = mysqli_query($conn, "SELECT id FROM users WHERE username='$user_nama'");
-    $data_user = mysqli_fetch_assoc($get_user);
-    $user_id = $data_user['id'];
-
-    // Hitung buku dari tabel 'books'
-    $hitung_buku = mysqli_query($conn, "SELECT * FROM books WHERE user_id='$user_id'");
-    $jumlah_selesai = mysqli_num_rows($hitung_buku);
-    $target = 7; 
-    
-    // Hitung persen untuk bar (maksimal 100%)
-    $persen = ($jumlah_selesai / $target) * 100;
-    if($persen > 100) $persen = 100;
-  ?>
-
-  <p style="font-size: 24px; font-weight: bold; color: #2e7d32; margin: 10px 0;">
-    <?php echo $jumlah_selesai; ?> / <?php echo $target; ?> Buku
-  </p>
-
-  <div style="background: #eee; border-radius: 10px; height: 12px; width: 100%; overflow: hidden;">
-    <div style="background: #2e7d32; height: 100%; width: <?php echo $persen; ?>%; transition: 0.5s;"></div>
-  </div>
-
-  <p style="font-size: 13px; margin-top: 10px; color: #666;">
-    <?php 
-      if($jumlah_selesai >= $target) {
-        echo "🎉 Target tercapai! Kamu luar biasa!";
-      } else {
-        echo "Ayo baca " . ($target - $jumlah_selesai) . " buku lagi!";
-      }
-    ?>
-  </p>
-  
-  <hr>
-  <a href="tambah_buku.php" class="btn" style="width: 100%; text-align: center; display: block; box-sizing: border-box;">Lapor Buku Selesai</a>
-</div>
-<a href="history.php" style="display: block; text-align: center; margin-top: 15px; font-size: 14px; color: #2e7d32; text-decoration: none; font-weight: bold;">
-   👁️ Lihat Jurnal Membaca
-</a>
-
-
-    <h3 style="margin: 20px 0 10px 10px; color: #333;">📚 Jurnal Membaca Kamu</h3>
-    
-    <?php
-    // Ambil data buku terbaru dari database
-    $query_history = mysqli_query($conn, "SELECT * FROM books WHERE user_id='$user_id' ORDER BY tgl_selesai DESC");
-    
-    if(mysqli_num_rows($query_history) == 0): ?>
-        <div class="card" style="text-align: center; color: #888;">
-            <p>Belum ada buku yang tercatat. Yuk, mulai petualangan literasimu!</p>
-        </div>
-    <?php endif; ?>
-
-    <?php while($row = mysqli_fetch_assoc($query_history)): ?>
-        <div class="card post" style="display: flex; gap: 20px; align-items: flex-start;">
-            <img src="uploads/<?php echo $row['cover_buku']; ?>" style="width: 120px; height: 170px; border-radius: 8px; object-fit: cover; box-shadow: 0 4px 8px rgba(0,0,0,0.1);">
-            
-            <div style="flex: 1;">
-                <p style="font-size: 12px; color: #888; margin-bottom: 5px;">Selesai pada: <?php echo date('d M Y', strtotime($row['tgl_selesai'])); ?></p>
-                <h3 style="margin: 0 0 10px 0; color: #2e7d32;"><?php echo $row['judul_buku']; ?></h3>
-                <p style="color: #444; line-height: 1.5;"><i>"<?php echo $row['review_buku']; ?>"</i></p>
-                
-                <?php if(!empty($row['link_buku'])): ?>
-                    <a href="<?php echo $row['link_buku']; ?>" target="_blank" class="btn" style="background: #eee; color: #2e7d32; padding: 5px 15px; font-size: 13px; margin-top: 10px;">🔗 Baca Digital Book</a>
+    <!-- SIDEBAR KIRI -->
+    <div class="sidebar-left">
+        <div class="profile-header-yellow">
+            <div class="profile-avatar">
+                <?php if (!empty($foto_profil)): ?>
+                    <img src="uploads/<?php echo htmlspecialchars($foto_profil); ?>">
+                <?php else: ?>
+                    <?php echo strtoupper(substr($user_nama, 0, 2)); ?>
                 <?php endif; ?>
             </div>
         </div>
-    <?php endwhile; ?>
-  </div>
-
-    <div class="card post">
-      <h3>Cerpen: Cahaya di Ujung Lorong</h3>
-      <p style="font-size: 14px; color: #888;">Ditulis oleh: Admin Literasync</p>
-      <img src="https://picsum.photos/seed/picsum/600/300" class="post-img">
-      <p>Sebuah kisah tentang perjuangan santri dalam mengejar mimpi...</p>
+        <h2 style="margin: 0; font-size: 22px;"><?php echo htmlspecialchars($user_nama); ?></h2>
+        
+        <div class="rank-card-new">
+            <span style="font-size: 10px; opacity: 0.6; letter-spacing: 1px;">STATUS LITERASI</span>
+            <div style="display: flex; align-items: center; gap: 10px; margin: 5px 0;">
+                <img src="<?php echo $rank_img; ?>" style="width: 30px; height: 30px; object-fit: contain;">
+                <h3 style="margin: 0; color: #F8B406;"><?php echo $rank_nama; ?></h3>
+            </div>
+            <div class="progress-container">
+                <div class="progress-fill" style="width: <?php echo min(($poin/$max_poin)*100, 100); ?>%;"></div>
+            </div>
+            <div style="display: flex; justify-content: space-between; font-size: 11px; margin-bottom: 10px;">
+                <span>⭐ <?php echo $poin; ?> XP</span>
+                <span style="opacity: 0.5;">Target: <?php echo $max_poin; ?></span>
+            </div>
+            <div style="background: rgba(255,255,255,0.05); padding: 10px; border-radius: 10px; font-size: 11px; border-left: 3px solid #F8B406;">
+                <?php if ($rank_berikutnya != "Maksimal"): ?>
+                    Butuh <b><?php echo $sisa_poin; ?> XP</b> lagi (±<b><?php echo $estimasi_buku; ?> buku</b>) ke <b><?php echo $rank_berikutnya; ?></b>! 🚀
+                <?php else: ?>
+                    👑 Kamu telah mencapai puncak sastra!
+                <?php endif; ?>
+            </div>
+        </div>
+        <a href="lapor_buku.php" style="background: #5d8a66; color: white; display: flex; align-items: center; gap: 10px; padding: 12px 20px; margin: 10px 20px; border-radius: 12px; text-decoration: none; font-weight: 600; font-size: 13px;"><i class='bx bx-plus-circle'></i> Lapor Buku</a>
+        <a href="pinjam_buku.php" style="background: #FF5722; color: white; display: flex; align-items: center; gap: 10px; padding: 12px 20px; margin: 10px 20px; border-radius: 12px; text-decoration: none; font-weight: 600; font-size: 13px;"><i class='bx bx-book-open'></i> Pinjam Buku</a>
     </div>
-  </div>
 
-  <div class="sidebar-right">
-    <div class="card">
-      <h4>Aktivitas Komunitas</h4>
-      <ul style="padding-left: 20px; line-height: 1.8; font-size: 14px;">
-        <li>Budi baru saja menerbitkan Puisi.</li>
-        <li>Siti memberikan komentar di Cerpenmu.</li>
-        <li>Challenge menulis bulan April dimulai!</li>
-      </ul>
+    <!-- MAIN CONTENT -->
+    <div class="main-content" style="padding: 30px;">
+        <h2 style="margin: 0 0 25px 0; font-size: 26px; display: inline-block; border-bottom: 4px solid #F8B406;">HOME</h2>
+        
+        <!-- Menu Tombol Besar -->
+        <div class="menu-utama">
+            <a href="tambah_karya.php" class="btn-menu btn-upload">
+                <i class='bx bx-cloud-upload' style="font-size: 35px;"></i>
+                Upload Karya
+            </a>
+        </div>
+
+        <h3 style="margin-bottom: 20px;">Riwayat Membaca</h3>
+        
+        <?php if(mysqli_num_rows($q_history) > 0): ?>
+            <?php while($row = mysqli_fetch_assoc($q_history)): ?>
+                <div style="background: #F8B406; border-radius: 20px; padding: 20px; margin-bottom: 20px; display: flex; gap: 20px; align-items: center;">
+                    <div style="flex: 1; color: #2c3e50;">
+                        <h3 style="margin: 0;"><?php echo htmlspecialchars($row['judul_buku']); ?></h3>
+                        <p style="margin: 5px 0; font-size: 12px;">Penulis: <?php echo htmlspecialchars($row['penulis_buku']); ?></p>
+                        <div style="font-size: 11px; font-weight: bold;">⭐ <?php echo (int)$row['rating']; ?>/10 | 📅 <?php echo date('d M Y', strtotime($row['tgl_input'])); ?></div>
+                    </div>
+                    <img src="uploads/<?php echo htmlspecialchars($row['cover_buku']); ?>" style="width: 80px; height: 110px; border-radius: 10px; object-fit: cover; border: 3px solid white;" onerror="this.src='https://via.placeholder.com/80x110?text=No+Cover'">
+                </div>
+            <?php endwhile; ?>
+        <?php else: ?>
+            <p style="color: #999; font-style: italic;">Belum ada riwayat buku. Ayo mulai lapor buku pertamamu!</p>
+        <?php endif; ?>
     </div>
-  </div>
 
+    <!-- LEADERBOARD -->
+    <div class="sidebar-right">
+        <h3 style="display: flex; align-items: center; gap: 10px; margin-bottom: 25px;"><i class='bx bxs-crown' style="color: #F8B406; font-size: 24px;"></i> Leaderboard</h3>
+        <?php 
+        $no = 1;
+        while($row_rank = mysqli_fetch_assoc($q_leaderboard)): 
+            $poin_lb = (int)$row_rank['total_poin'];
+            list($n_rank, $i_img) = getLiteraRank($poin_lb);
+            $medal = ($no == 1) ? "🥇" : (($no == 2) ? "🥈" : (($no == 3) ? "🥉" : $no));
+        ?>
+        <div class="rank-item-new">
+            <div style="font-weight: 800; width: 30px; color: #bdc3c7; font-size: 18px;"><?php echo $medal; ?></div>
+            <div style="flex-grow: 1;">
+                <h4 style="margin:0; font-size: 14px; color: #2c3e50; font-weight: 600;"><?php echo htmlspecialchars($row_rank['username']); ?></h4>
+                <div class="rank-badge-pill"><img src="<?php echo $i_img; ?>" style="width: 14px;"> <?php echo $n_rank; ?></div>
+            </div>
+            <div style="text-align: right; font-weight: 700; color: #F8B406; font-size: 14px;">⭐ <?php echo $poin_lb; ?></div>
+        </div>
+        <?php $no++; endwhile; ?>
+    </div>
 </div>
 
+<script>
+    function openRankModal() { document.getElementById('rankModal').style.display = 'block'; }
+    function closeRankModal() { document.getElementById('rankModal').style.display = 'none'; }
+    
+    window.onclick = function(event) {
+        let modal = document.getElementById('rankModal');
+        if (event.target == modal) {
+            closeRankModal();
+        }
+    }
+</script>
 </body>
 </html>
